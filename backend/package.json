@@ -1,0 +1,33 @@
+{
+  "name": "mindsync-backend",
+  "version": "1.0.0",
+  "description": "MindSync Backend API - Podcast teleprompter management system",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js",
+    "create-user": "node scripts/createUser.js"
+  },
+  "keywords": [
+    "podcast",
+    "teleprompter",
+    "mindsync"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "bcrypt": "^5.1.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-session": "^1.17.3",
+    "express-validator": "^7.0.1",
+    "helmet": "^7.1.0",
+    "multer": "^1.4.5-lts.1",
+    "session-file-store": "^1.5.0",
+    "sqlite3": "^5.1.7"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  }
+}
