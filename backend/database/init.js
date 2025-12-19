@@ -1,7 +1,20 @@
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
+const fs = require('fs');
 
-const dbPath = path.join(__dirname, '../data/mindsync.db');
+// Ensure data directories exist
+const dataDir = path.join(__dirname, '../data');
+const sessionsDir = path.join(dataDir, 'sessions');
+const uploadsDir = path.join(__dirname, '../uploads');
+
+[dataDir, sessionsDir, uploadsDir].forEach(dir => {
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+    console.log(`Created directory: ${dir}`);
+  }
+});
+
+const dbPath = path.join(dataDir, 'mindsync.db');
 const db = new sqlite3.Database(dbPath, (err) => {
   if (err) {
     console.error('Error opening database:', err.message);

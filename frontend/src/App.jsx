@@ -1,11 +1,13 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { NotificationProvider } from './context/NotificationContext';
 import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
 import CreateEpisode from './pages/CreateEpisode';
 import EditEpisodeList from './pages/EditEpisodeList';
 import ImportEpisode from './pages/ImportEpisode';
 import MindSyncApp from './pages/MindSyncApp';
+import Spinner from './components/Spinner';
 
 // Protected Route wrapper
 const ProtectedRoute = ({ children }) => {
@@ -14,7 +16,7 @@ const ProtectedRoute = ({ children }) => {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="text-xl">Loading...</div>
+        <Spinner size="lg" />
       </div>
     );
   }
@@ -25,8 +27,9 @@ const ProtectedRoute = ({ children }) => {
 function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
+      <NotificationProvider>
+        <BrowserRouter>
+          <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route
             path="/"
@@ -76,8 +79,9 @@ function App() {
               </ProtectedRoute>
             }
           />
-        </Routes>
-      </BrowserRouter>
+          </Routes>
+        </BrowserRouter>
+      </NotificationProvider>
     </AuthProvider>
   );
 }

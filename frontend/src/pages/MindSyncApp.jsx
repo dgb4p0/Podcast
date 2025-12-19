@@ -146,7 +146,7 @@ const MindSyncApp = () => {
   return (
     <div className="min-h-screen bg-bg-primary flex flex-col">
       {/* Video Feeds */}
-      <div className="bg-bg-secondary p-4 grid grid-cols-3 gap-4">
+      <div className="bg-bg-secondary p-2 md:p-4 grid grid-cols-1 md:grid-cols-3 gap-2 md:gap-4">
         {[1, 2, 3].map(num => (
           <div key={num} className="aspect-video bg-black rounded relative">
             {vdoFeeds[`feed${num}`] ? (
@@ -172,10 +172,10 @@ const MindSyncApp = () => {
       </div>
 
       {/* Menu Bar */}
-      <div className="bg-bg-secondary p-4 flex justify-between items-center flex-wrap gap-4">
-        <div className="flex gap-2">
+      <div className="bg-bg-secondary p-2 md:p-4 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-2 md:gap-4">
+        <div className="flex gap-2 w-full md:w-auto">
           <select
-            className="input"
+            className="input text-sm md:text-base"
             value={selectedEpisode?.id || ''}
             onChange={(e) => loadEpisode(e.target.value)}
           >
@@ -188,31 +188,36 @@ const MindSyncApp = () => {
           </select>
         </div>
 
-        <div className="flex gap-2">
-          <button onClick={prevSegment} className="btn btn-secondary" disabled={currentSegmentIndex === 0}>
-            ◄ Prev
+        <div className="flex gap-2 justify-center md:justify-start">
+          <button onClick={prevSegment} className="btn btn-secondary text-xs md:text-base px-2 md:px-4" disabled={currentSegmentIndex === 0}>
+            <span className="hidden md:inline">◄ Prev</span>
+            <span className="md:hidden">◄</span>
           </button>
-          <button onClick={nextSegment} className="btn btn-secondary" disabled={currentSegmentIndex >= segments.length - 1}>
-            Next ►
+          <button onClick={nextSegment} className="btn btn-secondary text-xs md:text-base px-2 md:px-4" disabled={currentSegmentIndex >= segments.length - 1}>
+            <span className="hidden md:inline">Next ►</span>
+            <span className="md:hidden">►</span>
           </button>
-          <button onClick={restartSegments} className="btn btn-secondary">
-            ⟲ Restart
+          <button onClick={restartSegments} className="btn btn-secondary text-xs md:text-base px-2 md:px-4">
+            <span className="hidden md:inline">⟲ Restart</span>
+            <span className="md:hidden">⟲</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button onClick={toggleTimer} className="btn btn-primary">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <button onClick={toggleTimer} className="btn btn-primary text-sm md:text-base whitespace-nowrap">
             {timer.isRunning ? 'Pause' : 'Start'}: {formatTime(timer.remaining)}
           </button>
-          {[5, 10, 15, 20, 25, 30].map(mins => (
-            <button
-              key={mins}
-              onClick={() => setTimerPreset(mins)}
-              className="btn btn-secondary"
-            >
-              {mins}m
-            </button>
-          ))}
+          <div className="flex gap-1 md:gap-2 justify-center">
+            {[5, 10, 15, 20, 25, 30].map(mins => (
+              <button
+                key={mins}
+                onClick={() => setTimerPreset(mins)}
+                className="btn btn-secondary text-xs md:text-base px-2 md:px-4"
+              >
+                {mins}m
+              </button>
+            ))}
+          </div>
         </div>
 
         <button onClick={() => navigate('/')} className="btn btn-secondary">
@@ -221,37 +226,37 @@ const MindSyncApp = () => {
       </div>
 
       {/* Teleprompter */}
-      <div className={`flex-1 p-8 overflow-auto transition-all duration-1000 ${getTimerColor()}`}>
+      <div className={`flex-1 p-4 md:p-8 overflow-auto transition-all duration-1000 ${getTimerColor()}`}>
         {selectedEpisode ? (
           <div className="max-w-4xl mx-auto">
-            <h1 className="text-4xl font-bold mb-2">
+            <h1 className="text-2xl md:text-4xl font-bold mb-2">
               Episode #{selectedEpisode.metadata.episodeNumber}: {selectedEpisode.metadata.episodeTitle}
             </h1>
-            <p className="text-xl text-gray-400 mb-8">
+            <p className="text-base md:text-xl text-gray-400 mb-4 md:mb-8">
               {new Date(selectedEpisode.metadata.date).toLocaleDateString()}
             </p>
-            <hr className="border-gray-600 mb-8" />
+            <hr className="border-gray-600 mb-4 md:mb-8" />
 
-            <div className="space-y-8">
+            <div className="space-y-4 md:space-y-8">
               {segments.map((segment, index) => (
                 <div
                   key={index}
-                  className={`p-6 rounded-lg transition-all ${
+                  className={`p-4 md:p-6 rounded-lg transition-all ${
                     index === currentSegmentIndex
-                      ? 'bg-blue-900 border-4 border-blue-500'
-                      : 'bg-bg-tertiary border-2 border-gray-700'
+                      ? 'bg-blue-900 border-2 md:border-4 border-blue-500'
+                      : 'bg-bg-tertiary border border-gray-700'
                   }`}
                 >
-                  <h2 className="text-2xl font-bold mb-4">
+                  <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">
                     ► {segment.section} - {segment.key}
                   </h2>
-                  <ul className="space-y-3 mb-4">
+                  <ul className="space-y-2 md:space-y-3 mb-3 md:mb-4">
                     {segment.topics.map((topic, i) => (
-                      <li key={i} className="text-xl pl-6">• {topic}</li>
+                      <li key={i} className="text-base md:text-xl pl-4 md:pl-6">• {topic}</li>
                     ))}
                   </ul>
                   {segment.transition && (
-                    <p className="italic text-gray-300 mt-4">
+                    <p className="italic text-gray-300 mt-3 md:mt-4 text-sm md:text-base">
                       Transition: "{segment.transition}"
                     </p>
                   )}
@@ -260,7 +265,7 @@ const MindSyncApp = () => {
             </div>
           </div>
         ) : (
-          <div className="text-center text-gray-500 text-2xl mt-20">
+          <div className="text-center text-gray-500 text-lg md:text-2xl mt-10 md:mt-20">
             Select an episode to begin
           </div>
         )}
