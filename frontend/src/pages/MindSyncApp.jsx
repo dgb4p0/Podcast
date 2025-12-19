@@ -7,6 +7,8 @@ const MindSyncApp = () => {
   const [episodes, setEpisodes] = useState([]);
   const [selectedEpisode, setSelectedEpisode] = useState(null);
   const [currentSegmentIndex, setCurrentSegmentIndex] = useState(0);
+  const [currentTopicIndex, setCurrentTopicIndex] = useState(0);
+  const [showingTransition, setShowingTransition] = useState(false);
   const [vdoFeeds, setVdoFeeds] = useState({ feed1: '', feed2: '', feed3: '' });
   const [showFeedModal, setShowFeedModal] = useState(null);
   const [timer, setTimer] = useState({ duration: 900, remaining: 900, isRunning: false });
@@ -51,6 +53,8 @@ const MindSyncApp = () => {
       const { data } = await api.get(`/episodes/${id}`);
       setSelectedEpisode(data.data);
       setCurrentSegmentIndex(0);
+      setCurrentTopicIndex(0);
+      setShowingTransition(false);
     } catch (err) {
       console.error('Failed to load episode');
     }
@@ -60,43 +64,122 @@ const MindSyncApp = () => {
     if (!selectedEpisode) return [];
     const segments = [];
 
-    if (selectedEpisode.intro) {
-      Object.keys(selectedEpisode.intro).forEach(key => {
-        segments.push({ section: 'INTRO', key, ...selectedEpisode.intro[key] });
+    const processSegments = (sectionObj, sectionName) => {
+      Object.keys(sectionObj).forEach(key => {
+        const segment = sectionObj[key];
+        // Convert topics to include both text and host
+        const topics = segment.topics ? segment.topics.map(t =>
+          typeof t === 'string' ? { text: t, host: '' } : t
+        ) : [];
+
+        segments.push({
+          section: sectionName,
+          key,
+          name: segment.name || key,
+          topics,
+          transition: segment.transition
+        });
       });
+    };
+
+    if (selectedEpisode.intro) {
+      processSegments(selectedEpisode.intro, 'INTRO');
     }
 
     if (selectedEpisode.mainContent) {
-      Object.keys(selectedEpisode.mainContent).forEach(key => {
-        segments.push({ section: 'MAIN CONTENT', key, ...selectedEpisode.mainContent[key] });
-      });
+      processSegments(selectedEpisode.mainContent, 'MAIN CONTENT');
     }
 
     if (selectedEpisode.outro) {
-      Object.keys(selectedEpisode.outro).forEach(key => {
-        segments.push({ section: 'OUTRO', key, ...selectedEpisode.outro[key] });
-      });
+      processSegments(selectedEpisode.outro, 'OUTRO');
     }
 
     return segments;
   };
 
   const segments = getAllSegments();
+  const currentSegment = segments[currentSegmentIndex];
+  const currentTopicCount = currentSegment?.topics?.length || 0;
+  const currentTopic = currentSegment?.topics?.[currentTopicIndex];
+
+  const getHostColors = (host) => {
+    const colors = {
+      'Phillip': {
+        bg: 'bg-orange-900/50',
+        border: 'border-orange-500',
+        text: 'text-orange-300',
+        label: 'text-orange-400'
+      },
+      'Drew': {
+        bg: 'bg-blue-900/50',
+        border: 'border-blue-500',
+        text: 'text-blue-300',
+        label: 'text-blue-400'
+      },
+      'Orson': {
+        bg: 'bg-purple-900/50',
+        border: 'border-purple-500',
+        text: 'text-purple-300',
+        label: 'text-purple-400'
+      }
+    };
+
+    // Default to dark gray for no host
+    return colors[host] || {
+      bg: 'bg-gray-800/50',
+      border: 'border-gray-600',
+      text: 'text-gray-300',
+      label: 'text-gray-400'
+    };
+  };
 
   const nextSegment = () => {
-    if (currentSegmentIndex < segments.length - 1) {
-      setCurrentSegmentIndex(currentSegmentIndex + 1);
+    if (showingTransition) {
+      // Move to next segment
+      if (currentSegmentIndex < segments.length - 1) {
+        setCurrentSegmentIndex(currentSegmentIndex + 1);
+        setCurrentTopicIndex(0);
+        setShowingTransition(false);
+      }
+    } else {
+      // Move to next topic or transition
+      if (currentTopicIndex < currentTopicCount - 1) {
+        setCurrentTopicIndex(currentTopicIndex + 1);
+      } else if (currentSegment?.transition) {
+        setShowingTransition(true);
+      } else if (currentSegmentIndex < segments.length - 1) {
+        setCurrentSegmentIndex(currentSegmentIndex + 1);
+        setCurrentTopicIndex(0);
+        setShowingTransition(false);
+      }
     }
   };
 
   const prevSegment = () => {
-    if (currentSegmentIndex > 0) {
+    if (showingTransition) {
+      // Go back to last topic of current segment
+      setShowingTransition(false);
+      setCurrentTopicIndex(currentTopicCount - 1);
+    } else if (currentTopicIndex > 0) {
+      // Go to previous topic
+      setCurrentTopicIndex(currentTopicIndex - 1);
+    } else if (currentSegmentIndex > 0) {
+      // Go to previous segment's transition or last topic
       setCurrentSegmentIndex(currentSegmentIndex - 1);
+      const prevSegment = segments[currentSegmentIndex - 1];
+      if (prevSegment?.transition) {
+        setShowingTransition(true);
+      } else {
+        setCurrentTopicIndex(prevSegment.topics.length - 1);
+        setShowingTransition(false);
+      }
     }
   };
 
   const restartSegments = () => {
     setCurrentSegmentIndex(0);
+    setCurrentTopicIndex(0);
+    setShowingTransition(false);
   };
 
   const setTimerPreset = (minutes) => {
@@ -141,7 +224,7 @@ const MindSyncApp = () => {
 
     window.addEventListener('keydown', handleKeyPress);
     return () => window.removeEventListener('keydown', handleKeyPress);
-  }, [currentSegmentIndex, segments.length]);
+  }, [currentSegmentIndex, currentTopicIndex, showingTransition, segments.length]);
 
   return (
     <div className="min-h-screen bg-bg-primary flex flex-col">
@@ -228,41 +311,59 @@ const MindSyncApp = () => {
       {/* Teleprompter */}
       <div className={`flex-1 p-4 md:p-8 overflow-auto transition-all duration-1000 ${getTimerColor()}`}>
         {selectedEpisode ? (
-          <div className="max-w-4xl mx-auto">
-            <h1 className="text-2xl md:text-4xl font-bold mb-2">
-              Episode #{selectedEpisode.metadata.episodeNumber}: {selectedEpisode.metadata.episodeTitle}
-            </h1>
-            <p className="text-base md:text-xl text-gray-400 mb-4 md:mb-8">
-              {new Date(selectedEpisode.metadata.date).toLocaleDateString()}
-            </p>
-            <hr className="border-gray-600 mb-4 md:mb-8" />
-
-            <div className="space-y-4 md:space-y-8">
-              {segments.map((segment, index) => (
-                <div
-                  key={index}
-                  className={`p-4 md:p-6 rounded-lg transition-all ${
-                    index === currentSegmentIndex
-                      ? 'bg-blue-900 border-2 md:border-4 border-blue-500'
-                      : 'bg-bg-tertiary border border-gray-700'
-                  }`}
-                >
-                  <h2 className="text-xl md:text-2xl font-bold mb-3 md:mb-4">
-                    ► {segment.section} - {segment.key}
-                  </h2>
-                  <ul className="space-y-2 md:space-y-3 mb-3 md:mb-4">
-                    {segment.topics.map((topic, i) => (
-                      <li key={i} className="text-base md:text-xl pl-4 md:pl-6">• {topic}</li>
-                    ))}
-                  </ul>
-                  {segment.transition && (
-                    <p className="italic text-gray-300 mt-3 md:mt-4 text-sm md:text-base">
-                      Transition: "{segment.transition}"
-                    </p>
-                  )}
+          <div className="h-full flex flex-col">
+            {/* Header Bar - Episode Title (left) and Segment (right) */}
+            <div className="flex justify-between items-start mb-4">
+              <div className="text-lg md:text-xl text-gray-400">
+                Episode #{selectedEpisode.metadata.episodeNumber}: {selectedEpisode.metadata.episodeTitle}
+              </div>
+              {currentSegment && (
+                <div className="text-lg md:text-xl font-semibold text-blue-400">
+                  {currentSegment.section}{currentSegment.name && currentSegment.name !== currentSegment.key ? ` - ${currentSegment.name}` : ''}
                 </div>
-              ))}
+              )}
             </div>
+
+            {currentSegment && (
+              <div className="flex-1 flex flex-col justify-center items-center text-center">
+                {/* Topic or Transition Display */}
+                {showingTransition ? (
+                  <div className="bg-gradient-to-r from-orange-900/50 via-blue-900/50 to-purple-900/50 p-6 md:p-12 rounded-2xl border-4 border-gradient w-full" style={{ borderImage: 'linear-gradient(to right, #f97316, #3b82f6, #a855f7) 1' }}>
+                    <p className="text-xl md:text-2xl text-gray-300 mb-4">
+                      Transition
+                    </p>
+                    <p className="text-3xl md:text-6xl font-bold italic text-white leading-relaxed">
+                      "{currentSegment.transition}"
+                    </p>
+                  </div>
+                ) : currentTopic ? (
+                  <div className={`${getHostColors(currentTopic.host).bg} p-6 md:p-12 rounded-2xl border-4 ${getHostColors(currentTopic.host).border} w-full`}>
+                    <div className="flex items-center justify-center gap-3 mb-4 md:mb-6">
+                      <p className={`text-lg md:text-2xl ${getHostColors(currentTopic.host).label}`}>
+                        Topic {currentTopicIndex + 1} of {currentTopicCount}
+                      </p>
+                      {currentTopic.host && (
+                        <>
+                          <span className="text-gray-500">•</span>
+                          <p className={`text-lg md:text-2xl font-semibold ${getHostColors(currentTopic.host).label}`}>
+                            {currentTopic.host}
+                          </p>
+                        </>
+                      )}
+                    </div>
+                    <p className="text-4xl md:text-7xl font-bold text-white leading-relaxed">
+                      {currentTopic.text}
+                    </p>
+                  </div>
+                ) : null}
+
+                {/* Progress Indicator */}
+                <div className="mt-6 md:mt-8 text-gray-400 text-base md:text-xl">
+                  Segment {currentSegmentIndex + 1} of {segments.length}
+                  {!showingTransition && ` • Topic ${currentTopicIndex + 1} of ${currentTopicCount}`}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="text-center text-gray-500 text-lg md:text-2xl mt-10 md:mt-20">
