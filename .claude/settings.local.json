@@ -10,7 +10,9 @@
       "Bash(docker logs:*)",
       "Bash(docker exec:*)",
       "Bash(curl:*)",
-      "Bash(docker ps:*)"
+      "Bash(docker ps:*)",
+      "Bash(openssl req:*)",
+      "Bash(netstat:*)"
     ]
   }
 }

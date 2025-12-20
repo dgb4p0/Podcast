@@ -38,9 +38,9 @@ router.get('/', async (req, res) => {
     let query = `
       SELECT id, episode_title, episode_number, episode_date, created_at, updated_at
       FROM episodes
-      WHERE user_id = ? AND is_deleted = 0
+      WHERE is_deleted = 0
     `;
-    const params = [userId];
+    const params = [];
 
     // Add search filter
     if (search) {
@@ -55,8 +55,8 @@ router.get('/', async (req, res) => {
     const episodes = await all(query, params);
 
     // Get total count for pagination
-    let countQuery = 'SELECT COUNT(*) as total FROM episodes WHERE user_id = ? AND is_deleted = 0';
-    const countParams = [userId];
+    let countQuery = 'SELECT COUNT(*) as total FROM episodes WHERE is_deleted = 0';
+    const countParams = [];
 
     if (search) {
       countQuery += ' AND (episode_title LIKE ? OR episode_number LIKE ?)';
@@ -96,8 +96,8 @@ router.get('/:id', async (req, res) => {
     const { id } = req.params;
 
     const episode = await get(
-      'SELECT * FROM episodes WHERE id = ? AND user_id = ? AND is_deleted = 0',
-      [id, userId]
+      'SELECT * FROM episodes WHERE id = ? AND is_deleted = 0',
+      [id]
     );
 
     if (!episode) {
@@ -155,8 +155,8 @@ router.post('/',
 
       // Check for duplicate episode number
       const existing = await get(
-        'SELECT id FROM episodes WHERE user_id = ? AND episode_number = ? AND is_deleted = 0',
-        [userId, metadata.episodeNumber]
+        'SELECT id FROM episodes WHERE episode_number = ? AND is_deleted = 0',
+        [metadata.episodeNumber]
       );
 
       if (existing) {
@@ -218,10 +218,10 @@ router.put('/:id',
       const { id } = req.params;
       const { metadata, intro, mainContent, outro } = req.body;
 
-      // Verify ownership
+      // Verify episode exists
       const episode = await get(
-        'SELECT id FROM episodes WHERE id = ? AND user_id = ? AND is_deleted = 0',
-        [id, userId]
+        'SELECT id FROM episodes WHERE id = ? AND is_deleted = 0',
+        [id]
       );
 
       if (!episode) {
@@ -237,8 +237,8 @@ router.put('/:id',
         `UPDATE episodes
          SET episode_title = ?, episode_number = ?, episode_date = ?,
              rundown_json = ?, updated_at = CURRENT_TIMESTAMP
-         WHERE id = ? AND user_id = ?`,
-        [metadata.episodeTitle, metadata.episodeNumber, metadata.date, rundownJson, id, userId]
+         WHERE id = ?`,
+        [metadata.episodeTitle, metadata.episodeNumber, metadata.date, rundownJson, id]
       );
 
       res.json({
@@ -266,8 +266,8 @@ router.delete('/:id', async (req, res) => {
     const { id } = req.params;
 
     const result = await run(
-      'UPDATE episodes SET is_deleted = 1 WHERE id = ? AND user_id = ?',
-      [id, userId]
+      'UPDATE episodes SET is_deleted = 1 WHERE id = ?',
+      [id]
     );
 
     if (result.changes === 0) {
@@ -300,8 +300,8 @@ router.post('/:id/duplicate', async (req, res) => {
     const { id } = req.params;
 
     const episode = await get(
-      'SELECT * FROM episodes WHERE id = ? AND user_id = ? AND is_deleted = 0',
-      [id, userId]
+      'SELECT * FROM episodes WHERE id = ? AND is_deleted = 0',
+      [id]
     );
 
     if (!episode) {
@@ -351,8 +351,8 @@ router.get('/:id/export', async (req, res) => {
     const { id } = req.params;
 
     const episode = await get(
-      'SELECT * FROM episodes WHERE id = ? AND user_id = ? AND is_deleted = 0',
-      [id, userId]
+      'SELECT * FROM episodes WHERE id = ? AND is_deleted = 0',
+      [id]
     );
 
     if (!episode) {

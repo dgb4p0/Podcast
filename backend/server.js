@@ -13,9 +13,13 @@ require('./database/init');
 const authRoutes = require('./routes/auth');
 const episodeRoutes = require('./routes/episodes');
 const settingsRoutes = require('./routes/settings');
+const sessionRoutes = require('./routes/sessions');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+// Trust proxy - required for sessions behind nginx
+app.set('trust proxy', 1);
 
 // Middleware
 app.use(helmet({
@@ -43,10 +47,12 @@ app.use(session({
   cookie: {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: 'strict',
-    maxAge: 24 * 60 * 60 * 1000 // 24 hours
+    sameSite: 'lax', // Changed from 'strict' to 'lax' to fix proxy cookie issues
+    maxAge: 24 * 60 * 60 * 1000, // 24 hours
+    path: '/' // Explicitly set path
   },
-  name: 'mindsync_session'
+  name: 'mindsync_session',
+  proxy: true // Trust proxy headers from nginx
 }));
 
 // Health check endpoint
@@ -62,6 +68,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/episodes', episodeRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/sessions', sessionRoutes);
 
 // 404 handler
 app.use('/api/*', (req, res) => {

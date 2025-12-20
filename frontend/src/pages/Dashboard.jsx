@@ -11,28 +11,28 @@ const Dashboard = () => {
       description: 'Start the teleprompter application',
       icon: '🎬',
       path: '/mindsync',
-      color: 'bg-primary hover:bg-primary-hover'
+      color: 'bg-primary hover:bg-primary-hover text-black'
     },
     {
       title: 'Create Episode',
       description: 'Create a new episode rundown',
       icon: '➕',
       path: '/create-episode',
-      color: 'bg-green-600 hover:bg-green-700'
+      color: 'bg-green-600 hover:bg-green-700 text-black'
     },
     {
       title: 'Edit Episodes',
       description: 'Manage existing episodes',
       icon: '✏️',
       path: '/episodes',
-      color: 'bg-yellow-600 hover:bg-yellow-700'
+      color: 'bg-red-300 hover:bg-red-400 text-black'
     },
     {
       title: 'Import JSON',
       description: 'Import episode from file',
       icon: '📁',
       path: '/import',
-      color: 'bg-blue-600 hover:bg-blue-700'
+      color: 'bg-orange-400 hover:bg-orange-500 text-black'
     }
   ];
 
@@ -60,7 +60,7 @@ const Dashboard = () => {
             >
               <div className="text-6xl mb-4">{tile.icon}</div>
               <h2 className="text-2xl font-bold mb-2">{tile.title}</h2>
-              <p className="text-gray-200">{tile.description}</p>
+              <p className="text-black opacity-80">{tile.description}</p>
             </button>
           ))}
         </div>

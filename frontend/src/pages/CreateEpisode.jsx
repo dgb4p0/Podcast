@@ -25,13 +25,20 @@ const CreateEpisode = () => {
   }, [id]);
 
   const loadEpisode = async () => {
+    setLoading(true);
+    setError('');
     try {
       const { data } = await api.get(`/episodes/${id}`);
       // Convert old format to new format if needed
       const convertedData = convertLegacyFormat(data.data);
       setFormData(convertedData);
     } catch (err) {
-      setError('Failed to load episode');
+      const errorMessage = err.response?.data?.message || 'Failed to load episode';
+      setError(errorMessage);
+      console.error('Error loading episode:', err);
+      // Don't crash the app - let the user try again or go back
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -274,7 +281,21 @@ const CreateEpisode = () => {
           {id ? 'Edit Episode' : 'Create Episode'}
         </h1>
 
-        {error && <div className="bg-red-900 p-4 rounded mb-4">{error}</div>}
+        {error && (
+          <div className="bg-red-900 border border-red-700 p-4 rounded mb-4">
+            <p className="font-bold mb-2">Error</p>
+            <p>{error}</p>
+            {id && (
+              <button
+                onClick={loadEpisode}
+                className="btn btn-secondary mt-3"
+                disabled={loading}
+              >
+                {loading ? 'Retrying...' : 'Retry Loading Episode'}
+              </button>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="card">

@@ -1,22 +1,29 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useNotification } from '../context/NotificationContext';
 import api from '../utils/api';
 
 const EditEpisodeList = () => {
   const navigate = useNavigate();
+  const { error: showError, success } = useNotification();
   const [episodes, setEpisodes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     loadEpisodes();
   }, []);
 
   const loadEpisodes = async () => {
+    setLoading(true);
+    setError('');
     try {
       const { data } = await api.get('/episodes');
       setEpisodes(data.data.episodes);
     } catch (err) {
-      console.error('Failed to load episodes');
+      const errorMessage = err.response?.data?.message || 'Failed to load episodes';
+      setError(errorMessage);
+      console.error('Failed to load episodes:', err);
     } finally {
       setLoading(false);
     }
@@ -27,9 +34,12 @@ const EditEpisodeList = () => {
 
     try {
       await api.delete(`/episodes/${id}`);
+      success('Episode deleted successfully');
       loadEpisodes();
     } catch (err) {
-      alert('Failed to delete episode');
+      const errorMessage = err.response?.data?.message || 'Failed to delete episode';
+      showError(errorMessage);
+      console.error('Delete error:', err);
     }
   };
 
@@ -45,8 +55,11 @@ const EditEpisodeList = () => {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      success('Episode exported successfully');
     } catch (err) {
-      alert('Failed to export episode');
+      const errorMessage = err.response?.data?.message || 'Failed to export episode';
+      showError(errorMessage);
+      console.error('Export error:', err);
     }
   };
 
@@ -61,11 +74,27 @@ const EditEpisodeList = () => {
             <button onClick={() => navigate('/create-episode')} className="btn btn-primary">
               + Create New
             </button>
+            <button onClick={() => navigate('/import')} className="btn btn-primary">
+              📁 Import
+            </button>
             <button onClick={() => navigate('/')} className="btn btn-secondary">
               Back to Dashboard
             </button>
           </div>
         </div>
+
+        {error && (
+          <div className="bg-red-900 border border-red-700 p-4 rounded mb-6">
+            <p className="font-bold mb-2">Error</p>
+            <p className="mb-3">{error}</p>
+            <button
+              onClick={loadEpisodes}
+              className="btn btn-secondary"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         <div className="space-y-4">
           {episodes.map((episode) => (

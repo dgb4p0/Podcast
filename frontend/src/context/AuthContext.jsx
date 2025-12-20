@@ -16,9 +16,17 @@ export const AuthProvider = ({ children }) => {
       const { data } = await api.get('/auth/status');
       if (data.authenticated) {
         setUser(data.user);
+      } else {
+        setUser(null);
       }
     } catch (error) {
       console.error('Auth check failed:', error);
+      // Only clear user state if we get a 401 (not authenticated)
+      // For other errors (network issues, server errors), maintain current state
+      if (error.response?.status === 401) {
+        setUser(null);
+      }
+      // For other errors, keep the current user state to prevent unnecessary logouts
     } finally {
       setLoading(false);
     }
@@ -31,8 +39,16 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
-    await api.post('/auth/logout');
-    setUser(null);
+    try {
+      await api.post('/auth/logout');
+    } catch (error) {
+      console.error('Logout failed:', error);
+      // Still clear user state even if the API call fails
+    } finally {
+      setUser(null);
+      // Redirect to login page
+      window.location.href = '/login';
+    }
   };
 
   return (

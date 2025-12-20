@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useNotification } from '../context/NotificationContext';
 import Spinner from '../components/Spinner';
 
 const LoginPage = () => {
@@ -9,6 +10,7 @@ const LoginPage = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
+  const { error: showError, success } = useNotification();
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -18,9 +20,12 @@ const LoginPage = () => {
 
     try {
       await login(username, password);
-      navigate('/');
+      success('Login successful!', 2000);
+      setTimeout(() => navigate('/'), 500);
     } catch (err) {
-      setError(err.response?.data?.message || 'Login failed');
+      const errorMessage = err.response?.data?.message || 'Invalid username or password';
+      setError(errorMessage);
+      showError(errorMessage, 5000);
     } finally {
       setLoading(false);
     }

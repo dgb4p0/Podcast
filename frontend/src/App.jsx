@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
+import ErrorBoundary from './components/ErrorBoundary';
 import LoginPage from './pages/LoginPage';
 import Dashboard from './pages/Dashboard';
 import CreateEpisode from './pages/CreateEpisode';
@@ -26,63 +27,65 @@ const ProtectedRoute = ({ children }) => {
 
 function App() {
   return (
-    <AuthProvider>
-      <NotificationProvider>
-        <BrowserRouter>
-          <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <Dashboard />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/create-episode"
-            element={
-              <ProtectedRoute>
-                <CreateEpisode />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/edit-episode/:id"
-            element={
-              <ProtectedRoute>
-                <CreateEpisode />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/episodes"
-            element={
-              <ProtectedRoute>
-                <EditEpisodeList />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/import"
-            element={
-              <ProtectedRoute>
-                <ImportEpisode />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/mindsync"
-            element={
-              <ProtectedRoute>
-                <MindSyncApp />
-              </ProtectedRoute>
-            }
-          />
-          </Routes>
-        </BrowserRouter>
-      </NotificationProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <NotificationProvider>
+          <BrowserRouter>
+            <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <Dashboard />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/create-episode"
+              element={
+                <ProtectedRoute>
+                  <CreateEpisode />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/edit-episode/:id"
+              element={
+                <ProtectedRoute>
+                  <CreateEpisode />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/episodes"
+              element={
+                <ProtectedRoute>
+                  <EditEpisodeList />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/import"
+              element={
+                <ProtectedRoute>
+                  <ImportEpisode />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/mindsync"
+              element={
+                <ProtectedRoute>
+                  <MindSyncApp />
+                </ProtectedRoute>
+              }
+            />
+            </Routes>
+          </BrowserRouter>
+        </NotificationProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 
