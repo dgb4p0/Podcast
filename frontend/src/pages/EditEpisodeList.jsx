@@ -63,6 +63,85 @@ const EditEpisodeList = () => {
     }
   };
 
+  const formatDuration = (seconds) => {
+    const totalSeconds = Number(seconds);
+    if (!Number.isFinite(totalSeconds) || totalSeconds <= 0) return '';
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const addSection = (lines, title, section) => {
+    if (!section || Object.keys(section).length === 0) return;
+    lines.push('');
+    lines.push(title);
+    lines.push('-'.repeat(title.length));
+    Object.keys(section).forEach((key) => {
+      const segment = section[key] || {};
+      const segmentName = (segment.name || key || 'Segment').toString().trim();
+      lines.push('');
+      lines.push(`Segment: ${segmentName}`);
+      const topics = Array.isArray(segment.topics) ? segment.topics : [];
+      if (topics.length === 0) {
+        lines.push('  (no topics)');
+      } else {
+        topics.forEach((topic, idx) => {
+          if (typeof topic === 'string') {
+            const text = topic.trim();
+            if (text) lines.push(`  ${idx + 1}. ${text}`);
+            return;
+          }
+          const text = (topic?.text || '').toString().trim();
+          if (!text) return;
+          const parts = [];
+          const host = (topic?.host || '').toString().trim();
+          if (host) parts.push(`Host: ${host}`);
+          const duration = formatDuration(topic?.durationSeconds ?? topic?.duration);
+          if (duration) parts.push(`Time: ${duration}`);
+          const meta = parts.length ? ` (${parts.join(', ')})` : '';
+          lines.push(`  ${idx + 1}. ${text}${meta}`);
+        });
+      }
+      const transition = (segment.transition || '').toString().trim();
+      if (transition) {
+        lines.push(`  Transition: ${transition}`);
+      }
+    });
+  };
+
+  const handleExportReadable = async (id) => {
+    try {
+      const { data } = await api.get(`/episodes/${id}`);
+      const episode = data.data;
+      const title = (episode?.metadata?.episodeTitle || 'Untitled').toString().trim();
+      const number = (episode?.metadata?.episodeNumber || '').toString().trim();
+      const date = (episode?.metadata?.date || '').toString().trim();
+      const lines = [];
+
+      lines.push(`Episode ${number ? `#${number}: ` : ''}${title}`);
+      if (date) lines.push(`Date: ${new Date(date).toLocaleDateString()}`);
+
+      addSection(lines, 'INTRO', episode?.intro);
+      addSection(lines, 'MAIN CONTENT', episode?.mainContent);
+      addSection(lines, 'OUTRO', episode?.outro);
+
+      const text = lines.join('\n');
+      const blob = new Blob([text], { type: 'text/plain' });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `episode-${number || id}.txt`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      success('Readable episode downloaded');
+    } catch (err) {
+      const errorMessage = err.response?.data?.message || 'Failed to download readable episode';
+      showError(errorMessage);
+      console.error('Readable export error:', err);
+    }
+  };
+
   if (loading) return <div className="p-8 text-center">Loading...</div>;
 
   return (
@@ -117,6 +196,12 @@ const EditEpisodeList = () => {
                   className="btn btn-secondary"
                 >
                   Export
+                </button>
+                <button
+                  onClick={() => handleExportReadable(episode.id)}
+                  className="btn btn-secondary"
+                >
+                  Download
                 </button>
                 <button
                   onClick={() => handleDelete(episode.id)}

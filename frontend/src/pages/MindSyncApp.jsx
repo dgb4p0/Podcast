@@ -12,11 +12,10 @@ const MindSyncApp = () => {
   const [showingTransition, setShowingTransition] = useState(false);
   const [vdoFeeds, setVdoFeeds] = useState({ feed1: '', feed2: '', feed3: '' });
   const [showFeedModal, setShowFeedModal] = useState(null);
-  const [timer, setTimer] = useState({ duration: 900, remaining: 900, isRunning: false });
-  const [autoAdvance, setAutoAdvance] = useState(false);
+  const [timer, setTimer] = useState({ duration: 120, remaining: 120, isRunning: false });
   const [feedsMuted, setFeedsMuted] = useState(() => {
     const saved = localStorage.getItem('mindsync_feeds_muted');
-    return saved ? JSON.parse(saved) : false;
+    return saved ? JSON.parse(saved) : true;
   });
 
   // Session management state
@@ -71,40 +70,12 @@ const MindSyncApp = () => {
         setTimer(prev => ({ ...prev, isRunning: sessionState.timerRunning }));
       }
 
-      // Sync auto-advance
-      if (sessionState.autoAdvance !== undefined) {
-        setAutoAdvance(sessionState.autoAdvance);
-      }
-
       // Sync video feeds
       if (sessionState.vdoFeeds) {
         setVdoFeeds(sessionState.vdoFeeds);
       }
     }
   }, [sessionState, sessionId]);
-
-  useEffect(() => {
-    let interval;
-    if (timer.isRunning && timer.remaining > 0) {
-      interval = setInterval(() => {
-        setTimer(prev => ({ ...prev, remaining: prev.remaining - 1 }));
-      }, 1000);
-    } else if (timer.remaining === 0 && timer.isRunning) {
-      if (autoAdvance) {
-        // Auto-advance to next topic and restart timer
-        nextSegment();
-        setTimer(prev => ({
-          ...prev,
-          remaining: prev.duration,
-          isRunning: true
-        }));
-      } else {
-        // Just stop the timer
-        setTimer(prev => ({ ...prev, isRunning: false }));
-      }
-    }
-    return () => clearInterval(interval);
-  }, [timer.isRunning, timer.remaining, autoAdvance]);
 
   const loadEpisodes = async () => {
     try {
@@ -144,9 +115,16 @@ const MindSyncApp = () => {
       Object.keys(sectionObj).forEach(key => {
         const segment = sectionObj[key];
         // Convert topics to include both text and host
-        const topics = segment.topics ? segment.topics.map(t =>
-          typeof t === 'string' ? { text: t, host: '' } : t
-        ) : [];
+        const topics = segment.topics ? segment.topics.map(t => {
+          if (typeof t === 'string') {
+            return { text: t, host: '', durationSeconds: 120 };
+          }
+          return {
+            text: t?.text || '',
+            host: t?.host || '',
+            durationSeconds: Number(t?.durationSeconds ?? t?.duration ?? 120)
+          };
+        }) : [];
 
         segments.push({
           section: sectionName,
@@ -177,94 +155,140 @@ const MindSyncApp = () => {
   const currentSegment = segments[currentSegmentIndex];
   const currentTopicCount = currentSegment?.topics?.length || 0;
   const currentTopic = currentSegment?.topics?.[currentTopicIndex];
+  const totalPositions = segments.reduce((sum, segment) => {
+    const topicCount = segment?.topics?.length || 0;
+    const transitionCount = segment?.transition ? 1 : 0;
+    return sum + topicCount + transitionCount;
+  }, 0);
 
-  const getHostColors = (host) => {
-    const colors = {
-      'Phillip': {
-        bg: 'bg-orange-900/50',
-        border: 'border-orange-500',
-        text: 'text-orange-300',
-        label: 'text-orange-400'
-      },
-      'Drew': {
-        bg: 'bg-blue-900/50',
-        border: 'border-blue-500',
-        text: 'text-blue-300',
-        label: 'text-blue-400'
-      },
-      'Orson': {
-        bg: 'bg-purple-900/50',
-        border: 'border-purple-500',
-        text: 'text-purple-300',
-        label: 'text-purple-400'
-      }
-    };
-
-    // Default to dark gray for no host
-    return colors[host] || {
-      bg: 'bg-gray-800/50',
-      border: 'border-gray-600',
-      text: 'text-gray-300',
-      label: 'text-gray-400'
-    };
+  const getTopicText = (topic) => {
+    if (!topic) return '';
+    return typeof topic === 'string' ? topic : topic.text || '';
   };
 
-  const nextSegment = () => {
-    let newSegmentIndex = currentSegmentIndex;
-    let newTopicIndex = currentTopicIndex;
-    let newShowingTransition = showingTransition;
+  const getTextForPosition = (segmentIndex, topicIndex, isTransition) => {
+    const segment = segments[segmentIndex];
+    if (!segment) return '';
+    return isTransition ? (segment.transition || '') : getTopicText(segment.topics?.[topicIndex]);
+  };
 
+  const hasTextForPosition = (segmentIndex, topicIndex, isTransition) => {
+    return getTextForPosition(segmentIndex, topicIndex, isTransition).trim().length > 0;
+  };
+
+  const getCurrentText = () => {
     if (showingTransition) {
-      // Move to next segment
-      if (currentSegmentIndex < segments.length - 1) {
-        newSegmentIndex = currentSegmentIndex + 1;
+      return currentSegment?.transition || '';
+    }
+    return getTopicText(currentTopic);
+  };
+
+  const getNextText = () => {
+    if (!currentSegment || !totalPositions) return '';
+    const nextPosition = findNextPositionWithText(currentSegmentIndex, currentTopicIndex, showingTransition);
+    if (!nextPosition.hasNext) return '';
+    return getTextForPosition(nextPosition.segmentIndex, nextPosition.topicIndex, nextPosition.showingTransition);
+  };
+
+  const nextText = getNextText();
+  const currentText = getCurrentText();
+  const hasCurrentText = currentText.trim().length > 0;
+
+  const applyPosition = (position) => {
+    setCurrentSegmentIndex(position.segmentIndex);
+    setCurrentTopicIndex(position.topicIndex);
+    setShowingTransition(position.showingTransition);
+  };
+
+  function findNextPositionWithText(segmentIndex, topicIndex, isTransition) {
+    let position = { segmentIndex, topicIndex, showingTransition: isTransition };
+    let steps = 0;
+
+    while (steps < totalPositions) {
+      const next = getNextPosition(position.segmentIndex, position.topicIndex, position.showingTransition);
+      if (!next.hasNext) return next;
+      if (hasTextForPosition(next.segmentIndex, next.topicIndex, next.showingTransition)) return next;
+      position = next;
+      steps += 1;
+    }
+
+    return { segmentIndex, topicIndex, showingTransition: isTransition, hasNext: false };
+  }
+
+  function findPrevPositionWithText(segmentIndex, topicIndex, isTransition) {
+    let position = { segmentIndex, topicIndex, showingTransition: isTransition };
+    let steps = 0;
+
+    while (steps < totalPositions) {
+      const prev = getPrevPosition(position.segmentIndex, position.topicIndex, position.showingTransition);
+      if (!prev.hasPrev) return prev;
+      if (hasTextForPosition(prev.segmentIndex, prev.topicIndex, prev.showingTransition)) return prev;
+      position = prev;
+      steps += 1;
+    }
+
+    return { segmentIndex, topicIndex, showingTransition: isTransition, hasPrev: false };
+  }
+
+  function findFirstPositionWithText() {
+    if (!segments.length) {
+      return { segmentIndex: 0, topicIndex: 0, showingTransition: false, hasNext: false };
+    }
+    if (hasTextForPosition(0, 0, false)) {
+      return { segmentIndex: 0, topicIndex: 0, showingTransition: false, hasNext: true };
+    }
+    return findNextPositionWithText(0, 0, false);
+  }
+
+  function getNextPosition(segmentIndex, topicIndex, isTransition) {
+    let newSegmentIndex = segmentIndex;
+    let newTopicIndex = topicIndex;
+    let newShowingTransition = isTransition;
+    const segment = segments[segmentIndex];
+    const topicCount = segment?.topics?.length || 0;
+
+    if (isTransition) {
+      if (segmentIndex < segments.length - 1) {
+        newSegmentIndex = segmentIndex + 1;
         newTopicIndex = 0;
         newShowingTransition = false;
       }
     } else {
-      // Move to next topic or transition
-      if (currentTopicIndex < currentTopicCount - 1) {
-        newTopicIndex = currentTopicIndex + 1;
-      } else if (currentSegment?.transition) {
+      if (topicIndex < topicCount - 1) {
+        newTopicIndex = topicIndex + 1;
+      } else if (segment?.transition) {
         newShowingTransition = true;
-      } else if (currentSegmentIndex < segments.length - 1) {
-        newSegmentIndex = currentSegmentIndex + 1;
+      } else if (segmentIndex < segments.length - 1) {
+        newSegmentIndex = segmentIndex + 1;
         newTopicIndex = 0;
         newShowingTransition = false;
       }
     }
 
-    // Update local state
-    setCurrentSegmentIndex(newSegmentIndex);
-    setCurrentTopicIndex(newTopicIndex);
-    setShowingTransition(newShowingTransition);
+    const hasNext = newSegmentIndex !== segmentIndex || newTopicIndex !== topicIndex || newShowingTransition !== isTransition;
+    return {
+      segmentIndex: newSegmentIndex,
+      topicIndex: newTopicIndex,
+      showingTransition: newShowingTransition,
+      hasNext
+    };
+  }
 
-    // Broadcast to session if active
-    if (sessionId && updateSessionState) {
-      updateSessionState({
-        segmentIndex: newSegmentIndex,
-        topicIndex: newTopicIndex,
-        showingTransition: newShowingTransition
-      });
-    }
-  };
+  function getPrevPosition(segmentIndex, topicIndex, isTransition) {
+    let newSegmentIndex = segmentIndex;
+    let newTopicIndex = topicIndex;
+    let newShowingTransition = isTransition;
+    const segment = segments[segmentIndex];
+    const topicCount = segment?.topics?.length || 0;
 
-  const prevSegment = () => {
-    let newSegmentIndex = currentSegmentIndex;
-    let newTopicIndex = currentTopicIndex;
-    let newShowingTransition = showingTransition;
-
-    if (showingTransition) {
-      // Go back to last topic of current segment
+    if (isTransition) {
       newShowingTransition = false;
-      newTopicIndex = currentTopicCount - 1;
-    } else if (currentTopicIndex > 0) {
-      // Go to previous topic
-      newTopicIndex = currentTopicIndex - 1;
-    } else if (currentSegmentIndex > 0) {
-      // Go to previous segment's transition or last topic
-      newSegmentIndex = currentSegmentIndex - 1;
-      const prevSegment = segments[currentSegmentIndex - 1];
+      newTopicIndex = topicCount - 1;
+    } else if (topicIndex > 0) {
+      newTopicIndex = topicIndex - 1;
+    } else if (segmentIndex > 0) {
+      newSegmentIndex = segmentIndex - 1;
+      const prevSegment = segments[segmentIndex - 1];
       if (prevSegment?.transition) {
         newShowingTransition = true;
       } else {
@@ -273,70 +297,177 @@ const MindSyncApp = () => {
       }
     }
 
-    setCurrentSegmentIndex(newSegmentIndex);
-    setCurrentTopicIndex(newTopicIndex);
-    setShowingTransition(newShowingTransition);
+    const hasPrev = newSegmentIndex !== segmentIndex || newTopicIndex !== topicIndex || newShowingTransition !== isTransition;
+    return {
+      segmentIndex: newSegmentIndex,
+      topicIndex: newTopicIndex,
+      showingTransition: newShowingTransition,
+      hasPrev
+    };
+  }
+
+  const getDurationForPosition = (segmentIndex, topicIndex, isTransition) => {
+    if (isTransition) return 0;
+    const segment = segments[segmentIndex];
+    const topic = segment?.topics?.[topicIndex];
+    return Number(topic?.durationSeconds ?? 120);
+  };
+
+  const syncTimerForPosition = (segmentIndex, topicIndex, isTransition, shouldRun) => {
+    const nextDuration = getDurationForPosition(segmentIndex, topicIndex, isTransition);
+    setTimer({ duration: nextDuration, remaining: nextDuration, isRunning: shouldRun });
+    if (sessionId && updateSessionState) {
+      updateSessionState({
+        timerDuration: nextDuration,
+        timerRemaining: nextDuration,
+        timerRunning: shouldRun
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedEpisode) return;
+    if (timer.isRunning) return;
+    const duration = getDurationForPosition(currentSegmentIndex, currentTopicIndex, showingTransition);
+    setTimer(prev => {
+      if (prev.isRunning) return prev;
+      if (prev.duration === duration && prev.remaining === duration) return prev;
+      return { duration, remaining: duration, isRunning: false };
+    });
+  }, [selectedEpisode, currentSegmentIndex, currentTopicIndex, showingTransition, segments.length, timer.isRunning]);
+
+  useEffect(() => {
+    let interval;
+    if (timer.isRunning && timer.remaining > 0) {
+      interval = setInterval(() => {
+        setTimer(prev => ({ ...prev, remaining: prev.remaining - 1 }));
+      }, 1000);
+    } else if (timer.remaining === 0 && timer.isRunning) {
+      setTimer(prev => ({ ...prev, isRunning: false }));
+      if (sessionId && updateSessionState) {
+        updateSessionState({
+          timerRunning: false,
+          timerRemaining: 0
+        });
+      }
+    }
+    return () => clearInterval(interval);
+  }, [timer.isRunning, timer.remaining, currentSegmentIndex, currentTopicIndex, showingTransition, segments.length]);
+
+  useEffect(() => {
+    if (!selectedEpisode || !currentSegment) return;
+    if (hasCurrentText) return;
+    const nextPosition = findNextPositionWithText(currentSegmentIndex, currentTopicIndex, showingTransition);
+    if (!nextPosition.hasNext) return;
+
+    applyPosition(nextPosition);
+    if (sessionId && updateSessionState) {
+      updateSessionState({
+        segmentIndex: nextPosition.segmentIndex,
+        topicIndex: nextPosition.topicIndex,
+        showingTransition: nextPosition.showingTransition
+      });
+    }
+  }, [
+    selectedEpisode,
+    currentSegment,
+    currentSegmentIndex,
+    currentTopicIndex,
+    showingTransition,
+    hasCurrentText,
+    totalPositions,
+    sessionId,
+    updateSessionState
+  ]);
+
+  const nextSegment = () => {
+    const nextPosition = findNextPositionWithText(currentSegmentIndex, currentTopicIndex, showingTransition);
+    if (!nextPosition.hasNext) return;
+    applyPosition(nextPosition);
 
     if (sessionId && updateSessionState) {
       updateSessionState({
-        segmentIndex: newSegmentIndex,
-        topicIndex: newTopicIndex,
-        showingTransition: newShowingTransition
+        segmentIndex: nextPosition.segmentIndex,
+        topicIndex: nextPosition.topicIndex,
+        showingTransition: nextPosition.showingTransition
       });
+    }
+
+    syncTimerForPosition(nextPosition.segmentIndex, nextPosition.topicIndex, nextPosition.showingTransition, true);
+  };
+
+  const prevSegment = () => {
+    const prevPosition = findPrevPositionWithText(currentSegmentIndex, currentTopicIndex, showingTransition);
+    if (!prevPosition.hasPrev) return;
+    applyPosition(prevPosition);
+
+    if (sessionId && updateSessionState) {
+      updateSessionState({
+        segmentIndex: prevPosition.segmentIndex,
+        topicIndex: prevPosition.topicIndex,
+        showingTransition: prevPosition.showingTransition
+      });
+    }
+
+    if (timer.isRunning) {
+      syncTimerForPosition(prevPosition.segmentIndex, prevPosition.topicIndex, prevPosition.showingTransition, true);
     }
   };
 
   const restartSegments = () => {
-    setCurrentSegmentIndex(0);
-    setCurrentTopicIndex(0);
-    setShowingTransition(false);
+    const firstPosition = findFirstPositionWithText();
+    applyPosition(firstPosition);
 
     if (sessionId && updateSessionState) {
       updateSessionState({
-        segmentIndex: 0,
-        topicIndex: 0,
-        showingTransition: false
+        segmentIndex: firstPosition.segmentIndex,
+        topicIndex: firstPosition.topicIndex,
+        showingTransition: firstPosition.showingTransition
       });
     }
-  };
-
-  const setTimerPreset = (minutes) => {
-    const seconds = minutes * 60;
-    setTimer({ duration: seconds, remaining: seconds, isRunning: true });
-
-    // Broadcast to session if active
-    if (sessionId && updateSessionState) {
-      updateSessionState({
-        timerDuration: seconds,
-        timerRemaining: seconds,
-        timerRunning: true
-      });
+    if (timer.isRunning) {
+      syncTimerForPosition(firstPosition.segmentIndex, firstPosition.topicIndex, firstPosition.showingTransition, true);
     }
   };
 
   const toggleTimer = () => {
     setTimer(prev => {
       const newRunning = !prev.isRunning;
+      const nextDuration = getDurationForPosition(currentSegmentIndex, currentTopicIndex, showingTransition);
+      const nextRemaining = newRunning ? nextDuration : prev.remaining;
 
       // Broadcast to session if active
       if (sessionId && updateSessionState) {
         updateSessionState({
           timerRunning: newRunning,
-          timerDuration: prev.duration,
-          timerRemaining: prev.remaining
+          timerDuration: nextDuration,
+          timerRemaining: nextRemaining
         });
       }
 
-      return { ...prev, isRunning: newRunning };
+      return { duration: nextDuration, remaining: nextRemaining, isRunning: newRunning };
     });
   };
 
   const getTimerColor = () => {
-    const percent = (timer.remaining / timer.duration) * 100;
-    if (percent >= 50) return 'timer-green';
-    if (percent >= 25) return 'timer-yellow';
-    if (percent >= 5) return 'timer-orange';
-    return 'timer-red';
+    if (timer.remaining <= 5) return 'timer-red';
+    if (timer.remaining <= 30) return 'timer-yellow';
+    return 'timer-green';
+  };
+
+  const getTeleprompterBoxColor = () => {
+    if (!timer.isRunning) return '#2ee86c';
+    if (timer.remaining <= 5) return '#ff3b30';
+    if (timer.remaining <= 30) return '#ffd60a';
+    return '#2ee86c';
+  };
+
+  const getTeleprompterFontSize = (text) => {
+    const length = (text || '').length;
+    if (length <= 140) return 'clamp(1.2rem, 3.33vw, 3rem)';
+    if (length <= 220) return 'clamp(1rem, 2.8vw, 2.33rem)';
+    if (length <= 320) return 'clamp(0.87rem, 2.4vw, 2rem)';
+    return 'clamp(0.73rem, 2vw, 1.67rem)';
   };
 
   const formatTime = (seconds) => {
@@ -416,9 +547,9 @@ const MindSyncApp = () => {
   }, [currentSegmentIndex, currentTopicIndex, showingTransition, segments.length]);
 
   return (
-    <div className="min-h-screen bg-bg-primary flex flex-col">
+    <div className="h-screen bg-bg-primary flex flex-col overflow-hidden">
       {/* Video Feeds */}
-      <div className="bg-bg-secondary p-2 md:p-4 grid grid-cols-1 md:grid-cols-3 gap-2 md:gap-4">
+      <div className="bg-bg-secondary p-2 md:p-4 grid grid-cols-1 md:grid-cols-3 gap-2 md:gap-4 flex-shrink-0">
         {[1, 2, 3].map(num => (
           <div key={num} className="aspect-video bg-black rounded relative">
             {vdoFeeds[`feed${num}`] ? (
@@ -445,7 +576,7 @@ const MindSyncApp = () => {
 
       {/* Session Status Bar */}
       {sessionId && (
-        <div className="bg-gradient-to-r from-blue-900/30 to-purple-900/30 border-b-2 border-blue-500/50 p-3">
+        <div className="bg-gradient-to-r from-blue-900/30 to-purple-900/30 border-b-2 border-blue-500/50 p-3 flex-shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <span className={`inline-block w-2 h-2 rounded-full ${connected ? 'bg-green-500 animate-pulse' : 'bg-red-500'}`} />
@@ -473,7 +604,7 @@ const MindSyncApp = () => {
       )}
 
       {/* Menu Bar */}
-      <div className="bg-bg-secondary p-2 md:p-4 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-2 md:gap-4">
+      <div className="bg-bg-secondary p-2 md:p-4 flex flex-col md:flex-row justify-between items-stretch md:items-center gap-2 md:gap-4 flex-shrink-0">
         <div className="flex gap-2 w-full md:w-auto">
           <select
             className="input text-sm md:text-base"
@@ -525,101 +656,60 @@ const MindSyncApp = () => {
           </button>
         </div>
 
-        <div className="flex flex-col items-stretch gap-2">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <button onClick={toggleTimer} className="btn btn-primary text-sm md:text-base whitespace-nowrap">
-              {timer.isRunning ? 'Pause' : 'Start'}: {formatTime(timer.remaining)}
-            </button>
-            <div className="flex gap-1 md:gap-2 justify-center">
-              {[1, 2, 3, 5, 8, 10].map(mins => (
-                <button
-                  key={mins}
-                  onClick={() => setTimerPreset(mins)}
-                  className="btn btn-secondary text-xs md:text-base px-2 md:px-4"
-                >
-                  {mins}m
-                </button>
-              ))}
-            </div>
-          </div>
-          <label className="flex items-center gap-2 text-sm cursor-pointer justify-center sm:justify-start">
-            <input
-              type="checkbox"
-              checked={autoAdvance}
-              onChange={(e) => {
-                const newValue = e.target.checked;
-                setAutoAdvance(newValue);
-
-                // Broadcast to session if active
-                if (sessionId && updateSessionState) {
-                  updateSessionState({ autoAdvance: newValue });
-                }
-              }}
-              className="w-4 h-4 cursor-pointer"
-            />
-            <span>Auto-advance to next topic when timer ends</span>
-          </label>
-        </div>
-
         <button onClick={() => navigate('/')} className="btn btn-secondary">
           Exit
         </button>
       </div>
 
       {/* Teleprompter */}
-      <div className={`flex-1 p-4 md:p-8 overflow-auto transition-all duration-1000 ${getTimerColor()}`}>
-        {selectedEpisode ? (
-          <div className="h-full flex flex-col">
-            {/* Header Bar - Episode Title (left) and Segment (right) */}
-            <div className="flex justify-between items-start mb-4">
-              <div className="text-lg md:text-xl text-gray-400">
-                Episode #{selectedEpisode.metadata.episodeNumber}: {selectedEpisode.metadata.episodeTitle}
+      <div className={`flex-1 p-4 md:p-6 overflow-hidden transition-all duration-1000 ${getTimerColor()} relative`}>
+        {selectedEpisode && (
+          <div className="absolute top-4 right-4 z-10">
+            <button
+              onClick={() => {
+                if (timer.remaining === 0) {
+                  nextSegment();
+                  return;
+                }
+                toggleTimer();
+              }}
+              className={`btn px-5 md:px-7 py-4 md:py-5 text-base md:text-lg ${timer.remaining === 0 ? 'bg-[#ffd60a] text-black' : 'btn-primary'}`}
+            >
+              <div className="text-xs md:text-sm uppercase tracking-wide">
+                {timer.remaining === 0 ? 'Next' : timer.isRunning ? 'Stop' : 'Start'}
               </div>
-              {currentSegment && (
-                <div className="text-lg md:text-xl font-semibold text-blue-400">
-                  {currentSegment.section}{currentSegment.name && currentSegment.name !== currentSegment.key ? ` - ${currentSegment.name}` : ''}
-                </div>
-              )}
-            </div>
-
-            {currentSegment && (
-              <div className="flex-1 flex flex-col justify-center items-center text-center">
-                {/* Topic or Transition Display */}
-                {showingTransition ? (
-                  <div className="bg-gradient-to-r from-orange-900/50 via-blue-900/50 to-purple-900/50 p-6 md:p-12 rounded-2xl border-4 border-gradient w-full" style={{ borderImage: 'linear-gradient(to right, #f97316, #3b82f6, #a855f7) 1' }}>
-                    <p className="text-xl md:text-2xl text-gray-300 mb-4">
-                      Transition
-                    </p>
-                    <p className="text-3xl md:text-6xl font-bold italic text-white leading-relaxed">
-                      "{currentSegment.transition}"
-                    </p>
-                  </div>
-                ) : currentTopic ? (
-                  <div className={`${getHostColors(currentTopic.host).bg} p-6 md:p-12 rounded-2xl border-4 ${getHostColors(currentTopic.host).border} w-full`}>
-                    <div className="flex items-center justify-center gap-3 mb-4 md:mb-6">
-                      <p className={`text-lg md:text-2xl ${getHostColors(currentTopic.host).label}`}>
-                        Topic {currentTopicIndex + 1} of {currentTopicCount}
-                      </p>
-                      {currentTopic.host && (
-                        <>
-                          <span className="text-gray-500">•</span>
-                          <p className={`text-lg md:text-2xl font-semibold ${getHostColors(currentTopic.host).label}`}>
-                            {currentTopic.host}
-                          </p>
-                        </>
-                      )}
-                    </div>
-                    <p className="text-4xl md:text-7xl font-bold text-white leading-relaxed">
-                      {currentTopic.text}
+              <div className="text-2xl md:text-4xl font-bold">
+                {formatTime(timer.remaining)}
+              </div>
+            </button>
+          </div>
+        )}
+        {selectedEpisode ? (
+          <div className="h-full flex flex-col justify-center items-center text-center">
+            {currentSegment ? (
+              <>
+                {hasCurrentText && (
+                  <div
+                    className="w-full max-w-5xl p-5 md:p-8 rounded-2xl"
+                    style={{ backgroundColor: getTeleprompterBoxColor() }}
+                  >
+                    <p
+                      className="text-black font-bold leading-relaxed teleprompter-primary"
+                      style={{ fontSize: getTeleprompterFontSize(currentText) }}
+                    >
+                      {currentText}
                     </p>
                   </div>
-                ) : null}
-
-                {/* Progress Indicator */}
-                <div className="mt-6 md:mt-8 text-gray-400 text-base md:text-xl">
-                  Segment {currentSegmentIndex + 1} of {segments.length}
-                  {!showingTransition && ` • Topic ${currentTopicIndex + 1} of ${currentTopicCount}`}
-                </div>
+                )}
+                {nextText && (
+                  <div className="text-white opacity-80 teleprompter-secondary mt-3 md:mt-5">
+                    {nextText}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="text-center text-gray-500 text-lg md:text-2xl mt-10 md:mt-20">
+                Select an episode to begin
               </div>
             )}
           </div>
@@ -630,6 +720,7 @@ const MindSyncApp = () => {
         )}
       </div>
 
+      {/* Session Modal */}
       {/* Session Modal */}
       {showSessionModal && (
         <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4">
@@ -734,26 +825,24 @@ const MindSyncApp = () => {
       )}
 
       <style>{`
-        .timer-green {
-          background: linear-gradient(135deg, #1a1a1a 0%, #0a3a0a 100%);
-          box-shadow: 0 0 20px rgba(0, 255, 0, 0.1);
-        }
-        .timer-yellow {
-          background: linear-gradient(135deg, #1a1a1a 0%, #3a3a0a 100%);
-          box-shadow: 0 0 20px rgba(255, 255, 0, 0.15);
-        }
-        .timer-orange {
-          background: linear-gradient(135deg, #1a1a1a 0%, #3a1a0a 100%);
-          box-shadow: 0 0 20px rgba(255, 165, 0, 0.2);
+        .timer-green,
+        .timer-yellow,
+        .timer-orange,
+        .timer-red {
+          background: #1a1a1a;
         }
         .timer-red {
-          background: linear-gradient(135deg, #1a1a1a 0%, #3a0a0a 100%);
-          box-shadow: 0 0 20px rgba(255, 0, 0, 0.25);
-          animation: pulse-red 2s infinite;
+          animation: none;
         }
-        @keyframes pulse-red {
-          0%, 100% { box-shadow: 0 0 20px rgba(255, 0, 0, 0.25); }
-          50% { box-shadow: 0 0 30px rgba(255, 0, 0, 0.4); }
+        .teleprompter-primary {
+          word-break: break-word;
+        }
+        .teleprompter-secondary {
+          font-size: clamp(1rem, 2.5vw, 2.25rem);
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
         }
       `}</style>
     </div>

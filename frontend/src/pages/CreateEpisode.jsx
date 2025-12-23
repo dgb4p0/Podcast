@@ -2,23 +2,96 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../utils/api';
 
+const DEFAULT_DISCUSSION_COUNT = 5;
+
+const buildDefaultAgenda = (discussionCount) => {
+  const discussions = Array.from({ length: discussionCount }, (_, i) => ({
+    kind: 'discussion',
+    label: `Discussion ${i + 1}`,
+    value: '',
+    durationSeconds: 120
+  }));
+
+  return [
+    { kind: 'welcome', label: 'Welcome Message', value: '', durationSeconds: 120 },
+    { kind: 'ice-breaker', label: 'Ice Breaker', value: '', durationSeconds: 120 },
+    { kind: 'show-topic', label: 'Show Topic', value: '', durationSeconds: 120 },
+    ...discussions,
+    { kind: 'conclusion', label: 'Conclusion - Final Thoughts', value: '', durationSeconds: 120 },
+    { kind: 'ending', label: 'Ending', value: '', durationSeconds: 120 }
+  ];
+};
+
+const extractTopics = (section) => {
+  if (!section) return [];
+  const segmentKeys = Object.keys(section).sort();
+  const topics = [];
+
+  segmentKeys.forEach(key => {
+    const segment = section[key];
+    if (segment?.topics?.length) {
+        segment.topics.forEach(topic => {
+          if (typeof topic === 'string') {
+            topics.push({ text: topic, durationSeconds: 120 });
+            return;
+          }
+          topics.push({
+            text: topic?.text || '',
+            durationSeconds: Number(topic?.durationSeconds ?? topic?.duration ?? 120)
+          });
+        });
+      }
+    });
+
+    return topics;
+};
+
+const buildAgendaFromEpisode = (episode, fallbackDiscussionCount) => {
+  const introTopics = extractTopics(episode.intro);
+  const discussionTopics = extractTopics(episode.mainContent);
+  const outroTopics = extractTopics(episode.outro);
+  const discussions = discussionTopics.length > 0
+    ? discussionTopics
+    : Array.from({ length: fallbackDiscussionCount }, () => ({ text: '', durationSeconds: 120 }));
+
+  const agenda = buildDefaultAgenda(discussions.length);
+  const setValue = (kind, value, durationSeconds) => {
+    const item = agenda.find(entry => entry.kind === kind);
+    if (item) {
+      item.value = value || '';
+      item.durationSeconds = Number(durationSeconds ?? item.durationSeconds ?? 120);
+    }
+  };
+
+  setValue('welcome', introTopics[0]?.text, introTopics[0]?.durationSeconds);
+  setValue('ice-breaker', introTopics[1]?.text, introTopics[1]?.durationSeconds);
+  setValue('show-topic', introTopics[2]?.text, introTopics[2]?.durationSeconds);
+  discussions.forEach((entry, index) => {
+    const item = agenda.find(entry => entry.kind === 'discussion' && entry.label === `Discussion ${index + 1}`);
+    if (item) {
+      item.value = entry?.text || '';
+      item.durationSeconds = Number(entry?.durationSeconds ?? item.durationSeconds ?? 120);
+    }
+  });
+  setValue('conclusion', outroTopics[0]?.text, outroTopics[0]?.durationSeconds);
+  setValue('ending', outroTopics[1]?.text, outroTopics[1]?.durationSeconds);
+
+  return agenda;
+};
+
 const CreateEpisode = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [hosts, setHosts] = useState(['Phillip', 'Drew', 'Orson']); // Default hosts
-
   const [formData, setFormData] = useState({
     metadata: {
       episodeTitle: '',
       episodeNumber: '',
       date: new Date().toISOString().split('T')[0]
-    },
-    intro: {},
-    mainContent: {},
-    outro: {}
+    }
   });
+  const [agendaItems, setAgendaItems] = useState(() => buildDefaultAgenda(DEFAULT_DISCUSSION_COUNT));
 
   useEffect(() => {
     if (id) loadEpisode();
@@ -29,36 +102,65 @@ const CreateEpisode = () => {
     setError('');
     try {
       const { data } = await api.get(`/episodes/${id}`);
-      // Convert old format to new format if needed
-      const convertedData = convertLegacyFormat(data.data);
-      setFormData(convertedData);
+      setFormData(prev => ({
+        ...prev,
+        metadata: data.data.metadata || prev.metadata
+      }));
+      setAgendaItems(buildAgendaFromEpisode(data.data, DEFAULT_DISCUSSION_COUNT));
     } catch (err) {
       const errorMessage = err.response?.data?.message || 'Failed to load episode';
       setError(errorMessage);
       console.error('Error loading episode:', err);
-      // Don't crash the app - let the user try again or go back
     } finally {
       setLoading(false);
     }
   };
 
-  // Convert legacy format (topics as strings) to new format (topics as objects)
-  const convertLegacyFormat = (data) => {
-    const converted = { ...data };
-    ['intro', 'mainContent', 'outro'].forEach(section => {
-      if (converted[section]) {
-        Object.keys(converted[section]).forEach(segmentKey => {
-          const segment = converted[section][segmentKey];
-          if (segment.topics && segment.topics.length > 0 && typeof segment.topics[0] === 'string') {
-            segment.topics = segment.topics.map(topic => ({ text: topic, host: '' }));
-          }
-          if (!segment.name) {
-            segment.name = segmentKey;
-          }
-        });
+  const buildSegment = (topics) => ({
+    name: '',
+    topics: topics.map(topic => ({
+      text: topic?.text || '',
+      host: '',
+      durationSeconds: Number(topic?.durationSeconds ?? 120)
+    })),
+    transition: ''
+  });
+
+  const buildEpisodePayload = () => {
+    const getItem = (kind) => agendaItems.find(item => item.kind === kind);
+    const getTopic = (kind) => {
+      const item = getItem(kind);
+      return {
+        text: item?.value || '',
+        durationSeconds: Number(item?.durationSeconds ?? 120)
+      };
+    };
+    const discussionValues = agendaItems
+      .filter(item => item.kind === 'discussion')
+      .map(item => ({
+        text: item.value || '',
+        durationSeconds: Number(item.durationSeconds ?? 120)
+      }));
+
+    return {
+      metadata: formData.metadata,
+      intro: {
+        segment01: buildSegment([
+          getTopic('welcome'),
+          getTopic('ice-breaker'),
+          getTopic('show-topic')
+        ])
+      },
+      mainContent: {
+        segment01: buildSegment(discussionValues)
+      },
+      outro: {
+        segment01: buildSegment([
+          getTopic('conclusion'),
+          getTopic('ending')
+        ])
       }
-    });
-    return converted;
+    };
   };
 
   const handleSubmit = async (e) => {
@@ -67,10 +169,11 @@ const CreateEpisode = () => {
     setError('');
 
     try {
+      const payload = buildEpisodePayload();
       if (id) {
-        await api.put(`/episodes/${id}`, formData);
+        await api.put(`/episodes/${id}`, payload);
       } else {
-        await api.post('/episodes', formData);
+        await api.post('/episodes', payload);
       }
       navigate('/episodes');
     } catch (err) {
@@ -80,198 +183,39 @@ const CreateEpisode = () => {
     }
   };
 
-  const addSegment = (section) => {
-    const segmentKeys = Object.keys(formData[section]);
-    const nextNum = segmentKeys.length + 1;
-    const newKey = `segment${String(nextNum).padStart(2, '0')}`;
-
-    setFormData(prev => ({
-      ...prev,
-      [section]: {
-        ...prev[section],
-        [newKey]: {
-          name: '',
-          topics: [{ text: '', host: '' }],
-          transition: ''
-        }
-      }
-    }));
-  };
-
-  const removeSegment = (section, segmentKey) => {
-    setFormData(prev => {
-      const newSection = { ...prev[section] };
-      delete newSection[segmentKey];
-      return {
-        ...prev,
-        [section]: newSection
+  const addDiscussion = () => {
+    setAgendaItems(prev => {
+      const count = prev.filter(item => item.kind === 'discussion').length;
+      const nextItem = {
+        kind: 'discussion',
+        label: `Discussion ${count + 1}`,
+        value: '',
+        durationSeconds: 120
       };
+      const insertIndex = prev.findIndex(item => item.kind === 'conclusion');
+      if (insertIndex === -1) {
+        return [...prev, nextItem];
+      }
+      return [...prev.slice(0, insertIndex), nextItem, ...prev.slice(insertIndex)];
     });
   };
 
-  const updateSegmentName = (section, segmentKey, name) => {
-    setFormData(prev => ({
-      ...prev,
-      [section]: {
-        ...prev[section],
-        [segmentKey]: {
-          ...prev[section][segmentKey],
-          name
-        }
-      }
-    }));
-  };
-
-  const updateSegmentTransition = (section, segmentKey, transition) => {
-    setFormData(prev => ({
-      ...prev,
-      [section]: {
-        ...prev[section],
-        [segmentKey]: {
-          ...prev[section][segmentKey],
-          transition
-        }
-      }
-    }));
-  };
-
-  const addTopic = (section, segmentKey) => {
-    setFormData(prev => ({
-      ...prev,
-      [section]: {
-        ...prev[section],
-        [segmentKey]: {
-          ...prev[section][segmentKey],
-          topics: [...prev[section][segmentKey].topics, { text: '', host: '' }]
-        }
-      }
-    }));
-  };
-
-  const removeTopic = (section, segmentKey, topicIndex) => {
-    setFormData(prev => ({
-      ...prev,
-      [section]: {
-        ...prev[section],
-        [segmentKey]: {
-          ...prev[section][segmentKey],
-          topics: prev[section][segmentKey].topics.filter((_, i) => i !== topicIndex)
-        }
-      }
-    }));
-  };
-
-  const updateTopic = (section, segmentKey, topicIndex, field, value) => {
-    setFormData(prev => {
-      const newTopics = [...prev[section][segmentKey].topics];
-      newTopics[topicIndex] = { ...newTopics[topicIndex], [field]: value };
-      return {
-        ...prev,
-        [section]: {
-          ...prev[section],
-          [segmentKey]: {
-            ...prev[section][segmentKey],
-            topics: newTopics
-          }
-        }
-      };
+  const updateAgendaItem = (index, value) => {
+    setAgendaItems(prev => {
+      const next = [...prev];
+      next[index] = { ...next[index], value };
+      return next;
     });
   };
 
-  const renderSection = (sectionName, sectionLabel) => {
-    const section = formData[sectionName];
-    const segmentKeys = Object.keys(section);
-
-    return (
-      <div className="card">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold">{sectionLabel}</h2>
-          <button
-            type="button"
-            onClick={() => addSegment(sectionName)}
-            className="btn btn-secondary"
-          >
-            + Add Segment
-          </button>
-        </div>
-
-        {segmentKeys.length === 0 ? (
-          <p className="text-gray-400 text-center py-4">
-            No segments yet. Click "Add Segment" to create one.
-          </p>
-        ) : (
-          <div className="space-y-6">
-            {segmentKeys.map(segmentKey => (
-              <div key={segmentKey} className="border border-gray-700 rounded p-4">
-                <div className="flex justify-between items-center mb-4">
-                  <input
-                    type="text"
-                    className="input flex-1 mr-4"
-                    placeholder="Segment Name (e.g., Opening, Main Discussion)"
-                    value={section[segmentKey].name}
-                    onChange={(e) => updateSegmentName(sectionName, segmentKey, e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeSegment(sectionName, segmentKey)}
-                    className="btn btn-danger"
-                  >
-                    Remove Segment
-                  </button>
-                </div>
-
-                <div className="space-y-3 mb-4">
-                  {section[segmentKey].topics.map((topic, topicIndex) => (
-                    <div key={topicIndex} className="flex gap-2">
-                      <input
-                        type="text"
-                        className="input flex-1"
-                        placeholder={`Topic ${topicIndex + 1}`}
-                        value={topic.text}
-                        onChange={(e) => updateTopic(sectionName, segmentKey, topicIndex, 'text', e.target.value)}
-                      />
-                      <select
-                        className="input w-40"
-                        value={topic.host}
-                        onChange={(e) => updateTopic(sectionName, segmentKey, topicIndex, 'host', e.target.value)}
-                      >
-                        <option value="">No Host</option>
-                        {hosts.map(host => (
-                          <option key={host} value={host}>{host}</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => removeTopic(sectionName, segmentKey, topicIndex)}
-                        className="btn btn-danger"
-                        disabled={section[segmentKey].topics.length === 1}
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => addTopic(sectionName, segmentKey)}
-                  className="btn btn-secondary mb-4"
-                >
-                  + Add Topic
-                </button>
-
-                <textarea
-                  className="input h-20"
-                  placeholder="Transition text..."
-                  value={section[segmentKey].transition}
-                  onChange={(e) => updateSegmentTransition(sectionName, segmentKey, e.target.value)}
-                />
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    );
+  const updateAgendaDuration = (index, minutesValue) => {
+    const minutes = Number(minutesValue);
+    const seconds = Number.isFinite(minutes) ? Math.max(0, Math.round(minutes * 60)) : 0;
+    setAgendaItems(prev => {
+      const next = [...prev];
+      next[index] = { ...next[index], durationSeconds: seconds };
+      return next;
+    });
   };
 
   return (
@@ -345,9 +289,44 @@ const CreateEpisode = () => {
             </div>
           </div>
 
-          {renderSection('intro', 'Intro')}
-          {renderSection('mainContent', 'Main Content')}
-          {renderSection('outro', 'Outro')}
+          <div className="card">
+            <div className="flex justify-between items-center mb-4">
+              <h2 className="text-xl font-bold">Run of Show</h2>
+              <button
+                type="button"
+                onClick={addDiscussion}
+                className="btn btn-secondary"
+              >
+                + Add Discussion
+              </button>
+            </div>
+            <div className="space-y-4">
+              {agendaItems.map((item, index) => (
+                <div key={`${item.kind}-${item.label}`} className="space-y-2">
+                  <label className="block text-sm text-gray-300">{item.label}</label>
+                  <div className="grid grid-cols-1 md:grid-cols-[1fr_160px] gap-3">
+                    <textarea
+                      className="input h-20"
+                      placeholder={item.label}
+                      value={item.value}
+                      onChange={(e) => updateAgendaItem(index, e.target.value)}
+                    />
+                    <div>
+                      <label className="block text-xs text-gray-400 mb-2">Minutes</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.5"
+                        className="input"
+                        value={Number.isFinite(item.durationSeconds) ? item.durationSeconds / 60 : 0}
+                        onChange={(e) => updateAgendaDuration(index, e.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
 
           <div className="flex gap-4">
             <button type="submit" className="btn btn-primary" disabled={loading}>

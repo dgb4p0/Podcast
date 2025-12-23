@@ -6,10 +6,16 @@ const AuthContext = createContext(null);
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const bypassAuth = import.meta.env.VITE_BYPASS_AUTH === 'true';
 
   useEffect(() => {
+    if (bypassAuth) {
+      setUser({ id: 1, username: 'dev' });
+      setLoading(false);
+      return;
+    }
     checkAuth();
-  }, []);
+  }, [bypassAuth]);
 
   const checkAuth = async () => {
     try {

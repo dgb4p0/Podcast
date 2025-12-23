@@ -99,6 +99,20 @@ router.post('/logout', (req, res) => {
  * Check if user is authenticated
  */
 router.get('/status', (req, res) => {
+  if (process.env.BYPASS_AUTH === 'true') {
+    if (!req.session.userId) {
+      req.session.userId = 1;
+      req.session.username = 'dev';
+    }
+    return res.json({
+      success: true,
+      authenticated: true,
+      user: {
+        id: req.session.userId,
+        username: req.session.username
+      }
+    });
+  }
   if (req.session.userId) {
     res.json({
       success: true,
